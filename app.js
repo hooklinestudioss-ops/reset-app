@@ -18,7 +18,7 @@
   }
 
   /* ---------- notifications ---------- */
-  const PUSH = { url: '', key: 'BMAg1rMGubFElQBftY4LbJfFJTBRoQW7pJXbCCVgIln9qBGbwI6rXlkyUDt2DYAdIalPmfZDw78wVJ7Hb3hXYec' }, NKEY = 'reset2027.notify';
+  const PUSH = { url: 'https://reset-push.reset-push.workers.dev', key: 'BMAg1rMGubFElQBftY4LbJfFJTBRoQW7pJXbCCVgIln9qBGbwI6rXlkyUDt2DYAdIalPmfZDw78wVJ7Hb3hXYec' }, NKEY = 'reset2027.notify';
   let N = { id: '', mode: 'off', synced: 0 }, syncT = null, lastSent = '';
   try { const n = JSON.parse(localStorage.getItem(NKEY)); if (n && /^[0-9a-f]{32}$/.test(n.id) && ['off', 'all', 'key'].includes(n.mode)) N = n; } catch (_) {}
   const saveN = () => { try { localStorage.setItem(NKEY, JSON.stringify(N)); } catch (_) {} };
@@ -302,7 +302,7 @@
     day: e => { sel = e.dataset.k; render(); },
     'open-day': e => { sel = e.dataset.k; tab = 'today'; render(true); },
     undo: () => { const u = undo; undo = null; toastEl.classList.remove('on'); if (u) { u(); save(); render(); } },
-    close, settings: () => open('Settings', `<form id="times">${timeFields()}<p class="err" id="err" role="alert"></p><button class="btn" style="margin-top:18px">Save times</button></form><div class="stack" style="margin-top:24px">${PUSH.url ? '<button class="btn soft" data-a="notify">Notifications</button>' : ''}<button class="btn soft" data-a="plan">Quitting plan</button><button class="btn soft" data-a="contact">Trusted person</button><button class="btn danger" data-a="wipe">Erase everything</button></div><p class="small mute" style="text-align:center;margin-top:12px">Reset beta 0.2</p>`),
+    close, settings: () => open('Settings', `<form id="times">${timeFields()}<p class="err" id="err" role="alert"></p><button class="btn" style="margin-top:18px">Save times</button></form><div class="stack" style="margin-top:24px">${PUSH.url ? '<button class="btn soft" data-a="notify">Notifications</button>' : ''}<button class="btn soft" data-a="plan">Quitting plan</button><button class="btn soft" data-a="contact">Trusted person</button><button class="btn danger" data-a="wipe">Erase everything</button></div><p class="small mute" style="text-align:center;margin-top:12px">Reset beta 0.3</p>`),
     task: e => {
       if (sel > today()) return toast('That day has not started yet.');
       const on = !isDone(sel, e.dataset.id); setDone(sel, e.dataset.id, on); save();
