@@ -13,7 +13,7 @@
 
   const fresh = () => ({
     v: 1,
-    settings: { onboarded: false, startDate: '2027-01-01', plan: 'quit', stepFrom: 6, stepDays: 14, wake: '06:45', school: '08:30', bed: '22:00', place: 'home', contactName: '', contactPhone: '' },
+    settings: { onboarded: false, startDate: '2027-01-01', plan: 'quit', stepFrom: 6, stepDays: 14, wake: '06:45', school: '08:30', bed: '22:00', place: 'home', people: 1, contactName: '', contactPhone: '' },
     days: {}, custom: [], uses: [], clockStart: null, cravings: [], workouts: [], weights: {}, groceries: {}
   });
   const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -28,6 +28,7 @@
     if (!['home', 'gym'].includes(s.settings.place)) s.settings.place = 'home';
     s.settings.stepFrom = Math.min(30, Math.max(1, Math.round(s.settings.stepFrom) || 6));
     s.settings.stepDays = Math.min(60, Math.max(7, Math.round(s.settings.stepDays) || 14));
+    s.settings.people = Math.min(8, Math.max(1, Math.round(s.settings.people) || 1));
     for (const [k, d] of Object.entries(raw.days)) if (isKey(k) && isObj(d)) s.days[k] = d;
     const num = Number.isFinite;
     const arr = (a, ok) => Array.isArray(a) ? a.filter(x => isObj(x) && ok(x)) : [];
@@ -62,7 +63,7 @@
     }
     const a = school ? 'After school' : 'Daytime';
     if (school) add('snack', 930, 'Eat a snack and take a break', 'meal:snack', a);
-    if (workoutIndex(k) >= 0) add('workout', 960, 'Do your workout', 'Full body, 30 to 45 minutes', a);
+    if (workoutIndex(k) >= 0) add('workout', 960, 'Do your workout', '30 to 45 minutes', a);
     else add('workout', 960, 'Move for 20 minutes', 'A walk counts', a);
     add('dinner', 1035, 'Shower and eat dinner', 'meal:dinner', a);
     if (school || wd === 0) add('homework', 1080, wd === 0 ? 'Check schoolwork for the week' : 'Homework', '', 'Evening');
@@ -114,11 +115,21 @@
     return pool[(((base + swap) % pool.length) + pool.length) % pool.length];
   }
   const weekStart = k => addDays(k, -((parse(k).getDay() + 6) % 7));
+  /* Everything the week's meals need, with amounts: [aisle, [{ name, amount }]] */
   function groceries(s, k) {
-    const need = new Set(), w = weekStart(k);
-    for (let i = 0; i < 7; i++) for (const sl of Object.keys(D.MEALS)) mealFor(s, addDays(w, i), sl).need.forEach(n => need.add(n));
-    return Object.entries(D.AISLES).map(([a, l]) => [a, l.filter(x => need.has(x))]).filter(([, l]) => l.length);
+    const uses = {}, w = weekStart(k), people = s.settings.people;
+    for (let i = 0; i < 7; i++) for (const sl of Object.keys(D.MEALS)) mealFor(s, addDays(w, i), sl).need.forEach(n => { uses[n] = (uses[n] || 0) + 1; });
+    const amount = n => { const [per, one, many] = D.AMOUNTS[n], q = Math.max(1, Math.ceil(per * uses[n] * people - 1e-9)); return `${q} ${q === 1 ? one : many}`.trim(); };
+    return Object.entries(D.AISLES).map(([a, l]) => [a, l.filter(x => uses[x]).map(name => ({ name, amount: amount(name) }))]).filter(([, l]) => l.length);
   }
+  /* The app picks the workout: whatever comes after the last one done, so a missed day never skips one. */
+  function workoutFor(s, k) {
+    const idx = w => 'ABC'.indexOf(String(w.plan).slice(-1)), valid = s.workouts.filter(w => idx(w) >= 0), at = valid.filter(w => w.date === k).pop();
+    if (at) return idx(at);
+    const last = valid.filter(w => w.date < k).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0)).pop();
+    return last ? (idx(last) + 1) % 3 : Math.max(0, workoutIndex(k));
+  }
+  const nextTraining = k => { let d = addDays(k, 1); while (workoutIndex(d) < 0) d = addDays(d, 1); return d; };
 
   /* Reminder list for the next days: skips finished tasks and "go to class", which has no moment of its own. */
   const KEY_TASKS = ['wake', 'leave', 'workout', 'homework', 'room', 'phone'];
@@ -148,7 +159,7 @@
     }
     return L.concat('END:VCALENDAR', '').join('\r\n');
   }
-  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, groceries, reminders, ics };
+  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, groceries, workoutFor, nextTraining, reminders, ics };
   root.Logic = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
