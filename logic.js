@@ -120,6 +120,21 @@
     return Object.entries(D.AISLES).map(([a, l]) => [a, l.filter(x => need.has(x))]).filter(([, l]) => l.length);
   }
 
+  /* Reminder list for the next days: skips finished tasks and "go to class", which has no moment of its own. */
+  const KEY_TASKS = ['wake', 'leave', 'workout', 'homework', 'room', 'phone'];
+  function reminders(s, now, mode, days = 14) {
+    const out = [], from = key(new Date(now));
+    for (let i = 0; i < days; i++) {
+      const k = addDays(from, i), done = (s.days[k] || {}).done || {};
+      for (const t of tasksFor(s, k)) {
+        if (done[t.id] || t.id === 'class' || (mode === 'key' && !t.custom && !KEY_TASKS.includes(t.id))) continue;
+        const d = parse(k); d.setHours(Math.floor(t.time / 60), t.time % 60, 0, 0);
+        if (d.getTime() > now) out.push({ at: d.getTime(), title: t.title });
+      }
+    }
+    return out.sort((a, b) => a.at - b.at).slice(0, 500);
+  }
+
   /* Calendar reminders. Titles stay neutral because calendars are often shared. */
   function ics(s, today) {
     const c = s.settings, from = today > c.startDate ? today : c.startDate, WD = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -133,7 +148,7 @@
     }
     return L.concat('END:VCALENDAR', '').join('\r\n');
   }
-  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, groceries, ics };
+  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, groceries, reminders, ics };
   root.Logic = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -14,6 +14,45 @@
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); saveOk = true; }
     catch (e) { if (saveOk) toast('Could not save on this phone. Free up space or leave private browsing.'); saveOk = false; }
+    syncSoon();
+  }
+
+  /* ---------- notifications ---------- */
+  const PUSH = { url: '', key: 'BMAg1rMGubFElQBftY4LbJfFJTBRoQW7pJXbCCVgIln9qBGbwI6rXlkyUDt2DYAdIalPmfZDw78wVJ7Hb3hXYec' }, NKEY = 'reset2027.notify';
+  let N = { id: '', mode: 'off', synced: 0 }, syncT = null, lastSent = '';
+  try { const n = JSON.parse(localStorage.getItem(NKEY)); if (n && /^[0-9a-f]{32}$/.test(n.id) && ['off', 'all', 'key'].includes(n.mode)) N = n; } catch (_) {}
+  const saveN = () => { try { localStorage.setItem(NKEY, JSON.stringify(N)); } catch (_) {} };
+  const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const api = (method, path = '', body) => fetch(`${PUSH.url}/device/${N.id}${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) }).then(r => { if (!r.ok) throw Object.assign(new Error('sender ' + r.status), { status: r.status }); });
+  const putList = async l => (await caches.open('notify-data')).put('list', new Response(JSON.stringify(l)));
+  async function getSub(create) {
+    const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
+    if (old || !create) return old;
+    const raw = atob(PUSH.key.replace(/-/g, '+').replace(/_/g, '/'));
+    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+  }
+  function syncSoon() { if (N.mode === 'off') return; clearTimeout(syncT); syncT = setTimeout(() => sync().catch(() => {}), 1200); }
+  async function sync(force) {
+    if (N.mode === 'off' || !canPush() || Notification.permission !== 'granted') return;
+    const now = Date.now(), list = L.reminders(S, now, N.mode);
+    await putList([...list, ...L.reminders(S, now - 40 * 60000, N.mode, 1).filter(x => x.at <= now)]);
+    const sub = await getSub(true), body = { endpoint: sub.endpoint, times: [...new Set(list.map(x => x.at))] }, sig = JSON.stringify(body);
+    if (!force && sig === lastSent) return;
+    await api('PUT', '', body); lastSent = sig; N.synced = now; saveN();
+  }
+  async function notifyOff() {
+    clearTimeout(syncT); const had = N.id; N.mode = 'off'; lastSent = ''; saveN();
+    if (had) await api('DELETE').catch(() => {});
+    try { const s = await getSub(false); if (s) await s.unsubscribe(); await caches.delete('notify-data'); } catch (_) {}
+  }
+  function notifySheet(msg = '') {
+    const ios = /iPhone|iPad/i.test(navigator.userAgent), blocked = canPush() && Notification.permission === 'denied', on = N.mode !== 'off' && !blocked;
+    const opt = (v, t, d) => `<button class="opt" data-a="notify-mode" data-v="${v}" aria-pressed="${(on ? N.mode : 'off') === v}"><b>${t}</b><span class="mute">${d}</span></button>`;
+    open('Notifications', !canPush() ? `<p>${ios && !standalone() ? 'Notifications only work from the home screen app. Tap Share, then Add to Home Screen, and open Reset from there.' : 'This phone or browser can\u2019t show them. On iPhone you need iOS 16.4 or newer.'}</p>`
+      : blocked ? `<p>Notifications are turned off for Reset. Open your phone\u2019s Settings, tap Notifications, then Reset, and allow them. Then come back here.</p>`
+      : `<div role="group" aria-label="Notifications">${opt('all', 'Every task', 'A nudge at each time on your list.')}${opt('key', 'Main ones only', 'Waking up, leaving, workout, homework, room, phone away and tasks you added.')}${opt('off', 'Off', 'No notifications.')}</div>
+        <p id="nmsg" role="status" style="margin-top:14px">${esc(msg)}</p>${on ? '<button class="btn soft" style="margin-top:12px" data-a="notify-test">Send me a test</button>' : ''}
+        <p class="small mute" style="margin-top:16px">Tasks you already checked off stay quiet. Open Reset at least once every two weeks to keep reminders coming. The sender only gets the times. Your tasks and recovery log stay on this phone, but task names do show on your lock screen.</p>`);
   }
   const today = () => L.key(new Date()), nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
   const day = k => (S.days[k] = S.days[k] || {}), peek = k => S.days[k] || {};
@@ -68,6 +107,7 @@
       ${top3.length ? `<section class="sec"><h2>Top 3</h2><div class="list">${d.top3.map((x, i) => x && x.t ? `<div class="item"><button class="task" role="checkbox" aria-checked="${!!x.d}" data-a="top3-done" data-i="${i}"><span class="dot">${ico('check')}</span><span class="tx tt">${esc(x.t)}</span></button></div>` : '').join('')}</div></section>` : ''}
       ${goal !== null ? `<section class="sec"><button class="card" style="width:100%;display:block" data-a="tab" data-t="recovery"><b>${goal === 0 ? 'Today\u2019s goal: stay clear' : `Today\u2019s limit: ${goal}`}</b><span class="mute small" style="display:block">${goalLine(k, goal)}</span></button></section>` : ''}
       ${parts.map(pt => `<section class="sec"><h2>${pt}</h2><div class="list">${tasks.filter(t => t.part === pt).sort((a, b) => a.time - b.time).map(t => taskRow(k, t)).join('')}</div></section>`).join('')}
+      ${PUSH.url && isT && N.mode === 'off' ? '<section class="sec"><button class="card" style="width:100%;display:block" data-a="notify"><b>Turn on notifications</b><span class="mute small" style="display:block">Get a nudge when it\u2019s time for each task.</span></button></section>' : ''}
       <section class="sec stack"><button class="btn soft" data-a="add-task">Add your own task</button>
       ${[0, 6].includes(L.parse(k).getDay()) ? '' : `<button class="btn soft" data-a="no-school">${d.noSchool ? 'This is a school day' : 'No school this day'}</button>`}</section></div>`;
   }
@@ -82,10 +122,19 @@
   }
 
   /* ---------- Recovery ---------- */
-  function timerHTML() {
-    const b = L.clockBase(S); if (b === null) return '';
-    const t = L.split(Date.now() - b), u = (n, l, c = '') => `<div><span class="num ${c}">${n}</span><small>${l}</small></div>`;
-    return u(t.d, t.d === 1 ? 'day' : 'days', 'big') + u(t.h, 'hr') + u(t.m, 'min') + u(t.s, 'sec');
+  /* Four slanted bars. Days fill toward the next milestone; the rest fill like a clock. */
+  function timerParts() {
+    const el = Math.max(0, Date.now() - L.clockBase(S)), t = L.split(el), goal = D.MILESTONES.find(m => m * L.DAY > el) || Math.max(365, t.d + 1);
+    const w = (n, l) => n === 1 ? l : l + 's';
+    return [['d', t.d, w(t.d, 'day'), t.d / goal], ['h', t.h, w(t.h, 'hour'), t.h / 24], ['m', t.m, w(t.m, 'minute'), t.m / 60], ['s', t.s, w(t.s, 'second'), t.s / 60]];
+  }
+  const barW = (n, p) => (n ? Math.max(4, p * 100) : 0) + '%';
+  const timerHTML = () => timerParts().map(([k, n, l, p]) => `<div class="tb ${k}"><i class="${n ? '' : 'zero'}" style="--w:${barW(n, p)}"></i><p><b>${n}</b> <span>${l}</span></p></div>`).join('');
+  function tick(el) {
+    timerParts().forEach(([, n, l, p], i) => {
+      const r = el.children[i], b = $('b', r), f = $('i', r);
+      if (b.textContent !== String(n)) { b.textContent = n; $('span', r).textContent = l; f.style.setProperty('--w', barW(n, p)); f.classList.toggle('zero', !n); }
+    });
   }
   function vRecovery() {
     const b = L.clockBase(S), el = b === null ? 0 : Date.now() - b, k = today(), goal = L.useGoal(S, k), uses = L.usesOn(S, k);
@@ -94,7 +143,7 @@
     const wait = L.diffDays(k, S.settings.startDate), c = S.settings;
     const scale = (id, l, lo, hi) => `<div style="margin-top:16px"><b>${l}</b><div class="scale" role="group" aria-label="${l}">${[1, 2, 3, 4, 5].map(n => `<button class="chip num" data-a="mood" data-id="${id}" data-n="${n}" aria-pressed="${m[id] === n}">${n}</button>`).join('')}</div><div class="row-h small mute" style="margin:4px 2px 0"><span>${lo}</span><span>${hi}</span></div></div>`;
     const last = [...Array(14)].map((_, i) => L.addDays(k, i - 13)), hasTrend = last.some(d => (peek(d).mood || {}).crave);
-    return sky(topRow(b === null ? 'Your clock is ready' : 'Clear for', b === null ? 'Start it after the last time you used.' : ''), b === null ? '<button class="btn sun" style="margin-top:20px" data-a="start-clock">Start my clock</button>' : `<div class="timer" id="timer">${timerHTML()}</div>`)
+    return sky(topRow(b === null ? 'Your clock is ready' : 'I\u2019ve been clear for', b === null ? 'Start it after the last time you used.' : ''), b === null ? '<button class="btn sun" style="margin-top:20px" data-a="start-clock">Start my clock</button>' : `<div class="bars" id="timer" role="timer">${timerHTML()}</div>`)
       + `<div class="pad stack" style="padding-top:8px">
       <button class="btn" data-a="crave">I have a craving</button>
       <button class="btn soft" data-a="log-use">Log a use</button>
@@ -125,11 +174,11 @@
   function vWorkout() {
     const k = today(), { i, w } = curWorkout(), rest = L.workoutIndex(k) < 0, sets = (peek(k).sets || {}), pre = S.settings.place + w.id;
     const n = w.items.length + 2, gym = S.settings.place === 'gym'; slide = Math.min(slide, n - 1);
-    const cards = [`<article class="xcard"><p class="mute">Warm-up</p><h3>Loosen up first</h3><p class="num">5 minutes</p><ol><li>March on the spot for 1 minute.</li><li>Circle your arms, 10 each way.</li><li>10 slow squats with no weight.</li><li>10 leg swings on each side.</li></ol><p class="mute end">Swipe left when you feel warm.</p></article>`,
-      ...w.items.map((x, j) => { const v = S.weights[x.id]; return `<article class="xcard"><p class="mute">Exercise ${j + 1} of ${w.items.length}</p><h3>${x.name}</h3><p class="num">${x.sets} sets of ${x.reps} ${x.unit}</p><ol>${x.how.map(h => `<li>${h}</li>`).join('')}</ol><p class="mute">${x.tip}</p>
+    const cards = [`<article class="xcard"><div class="pic">${Figures.draw('warmup')}</div><p class="mute">Warm-up</p><h3>Loosen up first</h3><p class="num">5 minutes</p><ol><li>March on the spot for 1 minute.</li><li>Circle your arms, 10 each way.</li><li>10 slow squats with no weight.</li><li>10 leg swings on each side.</li></ol><p class="mute end">Swipe left when you feel warm.</p></article>`,
+      ...w.items.map((x, j) => { const v = S.weights[x.id]; return `<article class="xcard"><div class="pic">${Figures.draw(x.id)}</div><p class="mute">Exercise ${j + 1} of ${w.items.length}</p><h3>${x.name}</h3><p class="num">${x.sets} sets of ${x.reps} ${x.unit}</p><ol>${x.how.map(h => `<li>${h}</li>`).join('')}</ol><p class="mute">${x.tip}</p>
         ${gym && !/seconds/.test(x.unit) && x.id !== 'deadbug' ? `<label class="f">Weight used (lb)<input type="number" inputmode="decimal" min="0" max="999" data-weight="${x.id}" value="${Number(v) || ''}" placeholder="0"></label>` : ''}
         <div class="end"><div class="sets">${[...Array(x.sets)].map((_, q) => `<button class="set" data-a="set" data-id="${pre}-${x.id}-${q}" aria-pressed="${!!sets[`${pre}-${x.id}-${q}`]}">Set ${q + 1}</button>`).join('')}</div>${/seconds/.test(x.unit) ? `<button class="btn soft" style="margin-top:10px" data-a="count" data-s="${x.reps}">Start ${x.reps} second timer</button>` : ''}</div></article>`; }),
-      `<article class="xcard"><p class="mute">Finish</p><h3>Cool down and log it</h3><ol><li>Walk slowly for 2 minutes.</li><li>Stretch your legs and chest, 30 seconds each.</li><li>Drink water, then eat something with protein.</li></ol><p class="mute">When every set feels easy, add 2 reps next time.</p><div class="end"><button class="btn sun" data-a="finish">${S.workouts.some(x => x.date === k && x.plan === pre) ? 'Logged for today' : 'Finish workout'}</button></div></article>`];
+      `<article class="xcard"><div class="pic">${Figures.draw('cooldown')}</div><p class="mute">Finish</p><h3>Cool down and log it</h3><ol><li>Walk slowly for 2 minutes.</li><li>Stretch your legs and chest, 30 seconds each.</li><li>Drink water, then eat something with protein.</li></ol><p class="mute">When every set feels easy, add 2 reps next time.</p><div class="end"><button class="btn sun" data-a="finish">${S.workouts.some(x => x.date === k && x.plan === pre) ? 'Logged for today' : 'Finish workout'}</button></div></article>`];
     return sky(topRow(rest && wPick === null ? 'Light day' : w.title, rest ? 'A 20 minute walk is enough. Full body days are Monday, Wednesday and Friday.' : 'About 30 to 45 minutes', gear), '')
       + `<div class="pad" style="padding-top:8px">${rest ? `<button class="btn ${isDone(k, 'workout') ? 'soft' : 'sun'}" style="margin-bottom:12px" data-a="walk">${isDone(k, 'workout') ? 'Movement done for today' : 'I moved for 20 minutes'}</button>` : ''}
       <div class="seg" role="group" aria-label="Workout">${'ABC'.split('').map((l, j) => `<button class="chip" data-a="pick" data-i="${j}" aria-pressed="${j === i}">Day ${l}</button>`).join('')}</div>
@@ -143,7 +192,7 @@
   /* ---------- Meals ---------- */
   function vMeals() {
     const k = sel, d = peek(k), future = k > today();
-    const card = (s, l) => { const m = L.mealFor(S, k, s), on = isDone(k, s); return `<article class="card meal"><div class="top"><div><p class="mute small">${l}</p><h3>${m.name}</h3><p class="mute small">${m.note}</p></div><button class="eat" role="checkbox" aria-checked="${on}" aria-label="${l} eaten" data-a="ate" data-id="${s}" ${future ? 'disabled' : ''}><span class="dot">${ico('check')}</span></button></div><div class="acts"><button class="link" data-a="recipe" data-id="${s}">How to make it</button><button class="link" data-a="swap" data-id="${s}">Swap</button></div></article>`; };
+    const card = (s, l) => { const m = L.mealFor(S, k, s), on = isDone(k, s); return `<article class="card meal"><button class="pic" data-a="recipe" data-id="${s}" aria-label="How to make ${m.name}">${Food.draw(m.name, s)}</button><div class="top"><div><p class="mute small">${l}</p><h3>${m.name}</h3><p class="mute small">${m.note}</p></div><button class="eat" role="checkbox" aria-checked="${on}" aria-label="${l} eaten" data-a="ate" data-id="${s}" ${future ? 'disabled' : ''}><span class="dot">${ico('check')}</span></button></div><div class="acts"><button class="link" data-a="recipe" data-id="${s}">How to make it</button><button class="link" data-a="swap" data-id="${s}">Swap</button></div></article>`; };
     return sky(topRow(k === today() ? 'What you\u2019re eating today' : 'Meals for ' + fmt(k, { weekday: 'long' }), fmt(k, { month: 'long', day: 'numeric' })), '') + dayStrip()
       + `<div class="pad"><section class="sec">${card('breakfast', 'Breakfast')}${card('lunch', 'Lunch')}${card('snack', 'Snack')}${card('dinner', 'Dinner')}</section>
       <section class="sec"><div class="card"><b>${d.easy ? 'Easy meals are on' : 'No appetite?'}</b><p class="mute">${d.easy ? 'Small, gentle food for this day. Eat again in a couple of hours.' : 'Switch this day to small, gentle food.'}</p><button class="link" data-a="easy">${d.easy ? 'Go back to full meals' : 'Use easy meals'}</button></div></section>
@@ -164,7 +213,7 @@
       <section class="sec"><div class="row-h"><button class="icon-btn" data-a="month" data-d="-1" aria-label="Previous month">${ico('left')}</button><h2>${fmt(first, { month: 'long', year: 'numeric' })}</h2><button class="icon-btn" data-a="month" data-d="1" aria-label="Next month">${ico('right')}</button></div>
       <div class="card"><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="wd">${x}</span>`).join('')}${'<span></span>'.repeat(off)}${[...Array(count)].map((_, i) => { const k = `${month}-${String(i + 1).padStart(2, '0')}`, p = k > t ? 0 : L.progress(S, k).pct, l = p >= .8 ? 3 : p >= .5 ? 2 : p > 0 ? 1 : 0; return `<button class="c l${l} ${k === t ? 'today' : ''}" data-a="open-day" data-k="${k}" ${k > t ? 'disabled' : ''} aria-label="${longDay(k)}, ${Math.round(p * 100)}% done">${i + 1}</button>`; }).join('')}</div><p class="small mute" style="margin-top:12px">Brighter means more done. Tap a day to open it.</p></div></section>
       <section class="sec"><h2>This week</h2><ul class="card week">${rows.map(([l, a, b]) => `<li><span>${l}</span><span class="num">${b ? `${a} of ${b}` : 'No school'}</span></li>`).join('')}</ul></section>
-      <section class="sec stack"><h2>Reminders and backup</h2><button class="btn soft" data-a="ics">Add reminders to my calendar</button><button class="btn soft" data-a="export">Save a backup</button><button class="btn soft" data-a="import">Restore a backup</button><input type="file" id="file" accept=".json,application/json" hidden><p class="small mute" style="margin:12px 4px">Everything stays on this phone. A backup includes your recovery log, so keep it somewhere private.</p></section></div>`;
+      <section class="sec stack"><h2>Reminders and backup</h2>${PUSH.url ? `<button class="btn soft" data-a="notify">Notifications: ${N.mode === 'off' ? 'off' : N.mode === 'all' ? 'every task' : 'main ones'}</button>` : ''}<button class="btn soft" data-a="ics">Add reminders to my calendar</button><button class="btn soft" data-a="export">Save a backup</button><button class="btn soft" data-a="import">Restore a backup</button><input type="file" id="file" accept=".json,application/json" hidden><p class="small mute" style="margin:12px 4px">Everything stays on this phone. A backup includes your recovery log, so keep it somewhere private.</p></section></div>`;
   }
 
   /* ---------- First run ---------- */
@@ -232,11 +281,28 @@
 
   /* ---------- actions ---------- */
   const A = {
+    notify: () => notifySheet(),
+    'notify-mode': async e => {
+      const v = e.dataset.v, msg = t => { const m = $('#nmsg'); if (m) m.textContent = t; };
+      if (v === 'off') { msg('Turning off\u2026'); await notifyOff(); render(); if ($('#nmsg')) notifySheet('Notifications are off.'); return; }
+      const before = N.mode;
+      try {
+        if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') return notifySheet('Your phone did not allow notifications.');
+        msg('Setting up\u2026');
+        if (!N.id) N.id = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+        N.mode = v; saveN(); await sync(true); render(); if ($('#nmsg')) notifySheet('Notifications are on.');
+      } catch (err) { N.mode = before; saveN(); render(); if ($('#nmsg')) notifySheet('That didn\u2019t work. Check your internet and try again.'); }
+    },
+    'notify-test': async () => {
+      const m = $('#nmsg'); m.textContent = 'Sending\u2026';
+      try { await sync(true); const now = Date.now(); await putList([{ at: now, title: 'Notifications are working' }, ...L.reminders(S, now, N.mode)]); await api('POST', '/test'); m.textContent = 'Sent. It should show up in a few seconds.'; }
+      catch (err) { m.textContent = err.status === 429 ? 'Wait a few seconds, then try again.' : 'The test did not send. Check your internet and try again.'; }
+    },
     tab: e => { if (!undo) toastEl.classList.remove('on'); tab = e.dataset.t; sel = today(); slide = 0; wPick = null; render(true); },
     day: e => { sel = e.dataset.k; render(); },
     'open-day': e => { sel = e.dataset.k; tab = 'today'; render(true); },
     undo: () => { const u = undo; undo = null; toastEl.classList.remove('on'); if (u) { u(); save(); render(); } },
-    close, settings: () => open('Settings', `<form id="times">${timeFields()}<p class="err" id="err" role="alert"></p><button class="btn" style="margin-top:18px">Save times</button></form><div class="stack" style="margin-top:24px"><button class="btn soft" data-a="plan">Quitting plan</button><button class="btn soft" data-a="contact">Trusted person</button><button class="btn danger" data-a="wipe">Erase everything</button></div><p class="small mute" style="text-align:center;margin-top:12px">Reset beta 0.1</p>`),
+    close, settings: () => open('Settings', `<form id="times">${timeFields()}<p class="err" id="err" role="alert"></p><button class="btn" style="margin-top:18px">Save times</button></form><div class="stack" style="margin-top:24px">${PUSH.url ? '<button class="btn soft" data-a="notify">Notifications</button>' : ''}<button class="btn soft" data-a="plan">Quitting plan</button><button class="btn soft" data-a="contact">Trusted person</button><button class="btn danger" data-a="wipe">Erase everything</button></div><p class="small mute" style="text-align:center;margin-top:12px">Reset beta 0.2</p>`),
     task: e => {
       if (sel > today()) return toast('That day has not started yet.');
       const on = !isDone(sel, e.dataset.id); setDone(sel, e.dataset.id, on); save();
@@ -272,7 +338,7 @@
     ate: e => { setDone(sel, e.dataset.id, !isDone(sel, e.dataset.id)); save(); render(); },
     swap: e => { const d = day(sel), id = (d.easy ? 'easy-' : '') + e.dataset.id; d.swap = d.swap || {}; d.swap[id] = (Number(d.swap[id]) || 0) + 1; save(); render(); },
     easy: () => { const d = day(sel); d.easy = !d.easy; save(); render(); },
-    recipe: e => { const m = L.mealFor(S, sel, e.dataset.id); open(m.name, `<p class="h2" style="margin:14px 0 6px">You need</p><p>${m.need.join(', ')}</p><p class="h2" style="margin:18px 0 6px">Steps</p><ol class="stack">${m.steps.map((s, i) => `<li>${i + 1}. ${s}</li>`).join('')}</ol>`); },
+    recipe: e => { const m = L.mealFor(S, sel, e.dataset.id); open(m.name, `<div class="pic" style="border-radius:18px;margin-top:8px">${Food.draw(m.name, e.dataset.id)}</div><p class="h2" style="margin:14px 0 6px">You need</p><p>${m.need.join(', ')}</p><p class="h2" style="margin:18px 0 6px">Steps</p><ol class="stack">${m.steps.map((s, i) => `<li>${i + 1}. ${s}</li>`).join('')}</ol>`); },
     water: e => { const d = day(sel), n = +e.dataset.n; d.water = d.water === n ? n - 1 : n; save(); render(); },
     shop: () => { const w = L.weekStart(sel), g = S.groceries[w] || {}; open('Shopping list', `<p class="mute">Week of ${fmt(w, { month: 'long', day: 'numeric' })}. Check with whoever shops at home.</p>${L.groceries(S, w).map(([a, l]) => `<section class="sec"><h2>${a}</h2><div class="list">${l.map(x => `<div class="item"><button class="task" role="checkbox" aria-checked="${!!g[x]}" data-a="buy" data-w="${w}" data-x="${x}"><span class="dot">${ico('check')}</span><span class="tx tt">${x}</span></button></div>`).join('')}</div></section>`).join('')}`); },
     buy: e => { const g = S.groceries[e.dataset.w] = S.groceries[e.dataset.w] || {}, on = !g[e.dataset.x]; if (on) g[e.dataset.x] = true; else delete g[e.dataset.x]; save(); e.setAttribute('aria-checked', on); },
@@ -282,7 +348,7 @@
     export: () => shareFile(`reset-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json'),
     import: () => $('#file').click(),
     wipe: () => open('Erase everything?', '<p>This deletes your checklists, clock, logs and settings from this phone. It can\u2019t be undone. Save a backup first if you might want them.</p><div class="btns"><button class="btn soft" data-a="close">Keep my data</button><button class="btn" data-a="wipe-yes">Erase</button></div>'),
-    'wipe-yes': () => { localStorage.removeItem(KEY); localStorage.removeItem(KEY + '.broken'); S = L.fresh(); intro = 0; tab = 'today'; close(); render(true); },
+    'wipe-yes': () => { if (N.mode !== 'off') notifyOff(); localStorage.removeItem(KEY); localStorage.removeItem(KEY + '.broken'); S = L.fresh(); intro = 0; tab = 'today'; close(); render(true); },
     intro: e => { intro = +e.dataset.n; render(true); }, 'intro-times': () => { if (readTimes()) { save(); intro = 2; render(true); } },
     'intro-done': () => { if (readPlan()) { S.settings.onboarded = true; save(); render(true); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } }
   };
@@ -316,14 +382,20 @@
     view.innerHTML = on ? V[tab]() : vIntro();
     $('#tabs').style.display = on ? '' : 'none';
     $('#tabs').innerHTML = on ? TABS.map(([t, l, i]) => `<button data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${ico(i)}${l}</button>`).join('') : '';
+    if (matchMedia('(prefers-reduced-motion:reduce)').matches) $$('.fig').forEach(f => f.pauseAnimations());
     const w = $('#swipe');
     if (w) { const c = w.children[slide]; w.scrollLeft = c.offsetLeft - (w.clientWidth - c.offsetWidth) / 2; w.addEventListener('scroll', () => { const mid = w.scrollLeft + w.clientWidth / 2; let b = 0, bd = 1e9; [...w.children].forEach((x, i) => { const q = Math.abs(x.offsetLeft + x.offsetWidth / 2 - mid); if (q < bd) { bd = q; b = i; } }); if (b !== slide) { slide = b; pips(); } }, { passive: true }); }
     scrollTo(0, top ? 0 : y);
     if (back && !top && !sheet.open) { const n = $(back, view); if (n) n.focus({ preventScroll: true }); }
   }
   function roll() { const t = today(); if (t !== lastToday) { if (sel === lastToday) sel = t; if (month === lastToday.slice(0, 7)) month = t.slice(0, 7); lastToday = t; slide = 0; return true; } return false; }
-  setInterval(() => { const el = $('#timer'); if (el) el.innerHTML = timerHTML(); if (!sheet.open && roll() && S.settings.onboarded) render(true); }, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.settings.onboarded && !sheet.open) { roll(); render(); } });
+  setInterval(() => { const el = $('#timer'); if (el) tick(el); if (!sheet.open && roll() && S.settings.onboarded) render(true); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); if (!document.hidden && S.settings.onboarded && !sheet.open) { roll(); render(); } });
   render(true);
-  if ('serviceWorker' in navigator && isSecureContext && !/nosw/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && isSecureContext && !/nosw/.test(location.search)) {
+    const had = !!navigator.serviceWorker.controller; let fresh = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !fresh && !sheet.open) { fresh = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    addEventListener('online', syncSoon); syncSoon();
+  }
 })();

@@ -59,8 +59,17 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 @media (prefers-reduced-motion:no-preference){.pop .dot{animation:pop .32s ease-out}@keyframes pop{40%{transform:scale(1.25);box-shadow:0 0 0 8px color-mix(in srgb,var(--sun) 35%,transparent)}}
 dialog[open]{animation:up .24s ease-out}@keyframes up{from{transform:translateY(40px);opacity:0}}}
 
-.timer{display:flex;gap:18px;margin-top:20px}.timer div{line-height:1}.timer .num{font-size:3rem;letter-spacing:-.03em}.timer .big{font-size:4.6rem}.timer small{display:block;margin-top:6px;font-size:.875rem}
-.timer{align-items:flex-end}
+.bars{display:grid;gap:4px;margin-top:18px}
+.tb{position:relative;height:62px;overflow:hidden;border-radius:12px 0 0 12px}
+.tb::before,.tb i{content:"";position:absolute;inset:0 auto 0 -40px;width:calc(100% + 22px);border-radius:9px;transform:skewX(-30deg);background:rgba(9,17,46,.42)}
+.tb i{width:calc(40px + var(--w)*.95);transition:width .5s ease-out;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.tb i.zero{opacity:0}
+.tb.d i{background:linear-gradient(#3FBF98,#26906F)}.tb.h i{background:linear-gradient(#EBA13C,#C2741A)}.tb.m i{background:linear-gradient(#4F9BEA,#2F72C4)}.tb.s i{background:linear-gradient(#9284E3,#6A59C2)}
+.tb p{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding-left:18px;font-size:1.65rem;font-style:italic;font-weight:300;letter-spacing:-.01em;text-shadow:0 1px 3px rgba(5,10,30,.45)}
+.tb b{font-weight:800;font-variant-numeric:tabular-nums}
+.pic{display:block;width:100%;overflow:hidden}.pic svg{display:block;width:100%}
+.meal{padding:0 16px 8px;overflow:hidden}.meal .pic{width:calc(100% + 32px);margin:0 -16px 12px}.meal .food{height:168px}
+.xcard{overflow:hidden}.xcard .pic{width:calc(100% + 40px);margin:-20px -20px 16px;background:linear-gradient(#2B55B5,#6E98E0)}.fig{height:196px}
 .bar{height:10px;border-radius:5px;background:var(--sunk);overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--sun);border-radius:5px}
 .scale{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px}
 .chip{min-height:44px;border-radius:12px;background:var(--sunk);text-align:center;padding:8px 6px;font-size:.9rem}
