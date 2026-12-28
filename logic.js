@@ -108,12 +108,18 @@
   const stage = ms => [...D.STAGES].reverse().find(x => ms / DAY >= x.from) || D.STAGES[0];
 
   /* Meals */
+  /* Every Monday moves to the next block of seven meals. After a full lap the days shift, so repeats land elsewhere.
+     Swapping walks through the same weekday of the other weeks first, so it does not hand you tomorrow's meal. */
   function mealFor(s, k, slot) {
-    const day = s.days[k] || {}, pool = (day.easy ? D.EASY : D.MEALS)[slot];
-    const swap = Number(((day.swap || {})[(day.easy ? 'easy-' : '') + slot])) || 0;
-    const base = Math.round(parse(k).getTime() / DAY);
-    return pool[(((base + swap) % pool.length) + pool.length) % pool.length];
+    const day = s.days[k] || {}, easy = !!day.easy, pool = (easy ? D.EASY : D.MEALS)[slot], n = pool.length;
+    const swap = Math.max(0, Math.floor(Number((day.swap || {})[(easy ? 'easy-' : '') + slot])) || 0), days = diffDays('2026-12-28', k);
+    const mod = (a, b) => ((a % b) + b) % b;
+    if (easy) return pool[mod(days + swap, n)];
+    const week = Math.floor(days / 7), weeks = n / 7, lap = Math.floor(week / weeks);
+    const d = mod(mod(days, 7) + lap * 3 + Math.floor(swap / weeks), 7);
+    return pool[mod(week + swap, weeks) * 7 + d];
   }
+  const proteinFor = (s, k) => Object.keys(D.MEALS).reduce((t, sl) => t + mealFor(s, k, sl).protein, 0);
   const weekStart = k => addDays(k, -((parse(k).getDay() + 6) % 7));
   /* Everything the week's meals need, with amounts: [aisle, [{ name, amount }]] */
   function groceries(s, k) {
@@ -159,7 +165,7 @@
     }
     return L.concat('END:VCALENDAR', '').join('\r\n');
   }
-  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, groceries, workoutFor, nextTraining, reminders, ics };
+  const api = { DAY, key, parse, addDays, diffDays, mins, hhmm, clock, fresh, normalize, workoutIndex, isSchoolDay, tasksFor, progress, nextTask, usesOn, clockBase, bestStreak, useGoal, split, stage, mealFor, weekStart, proteinFor, groceries, workoutFor, nextTraining, reminders, ics };
   root.Logic = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
